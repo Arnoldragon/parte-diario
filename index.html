@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <meta name="theme-color" content="#40289C">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icon-192.png">
@@ -278,17 +278,40 @@ const current=()=>mode==='edit'?live():(db[cur.id]?fromSaved(db[cur.id]):live())
 function setSaveStatus(s){$('saveStatus').textContent=s}
 const sig=()=>[$('turnoDesde').value,$('turnoHasta').value,$('hora').value,$('lugar').value,$('motivos').value,horaTouched?1:0].join('|');
 const mBase=()=>Math.max(110,Math.min(190,Math.round(window.innerHeight*0.22)));
-let growVal=null,growH=0;
+let growVal=null,growH=0,ghost=null;
+/* Caja "fantasma" invisible: sirve para medir el texto sin tocar la caja real (así la pantalla no salta) */
+function ghostEl(){
+ const ta=$('motivos'),cs=getComputedStyle(ta);
+ if(!ghost){ghost=document.createElement('textarea');ghost.setAttribute('aria-hidden','true');ghost.tabIndex=-1;ghost.readOnly=true;ghost.style.cssText='position:absolute;left:-9999px;top:0;visibility:hidden;height:0;min-height:0;overflow:hidden;resize:none;pointer-events:none';document.body.appendChild(ghost)}
+ ['fontFamily','fontSize','fontWeight','lineHeight','letterSpacing','paddingTop','paddingRight','paddingBottom','paddingLeft','borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth','borderStyle','boxSizing','whiteSpace','overflowWrap','wordBreak'].forEach(k=>{ghost.style[k]=cs[k]});
+ ghost.style.width=ta.getBoundingClientRect().width+'px';
+ return ghost;
+}
 function autoGrow(force){
  const ta=$('motivos');if($('editArea').classList.contains('hidden'))return;
- /* Solo se recalcula si cambió el texto o el tamaño de pantalla: así la caja no se mueve mientras el teclado muestra sugerencias */
+ /* Solo se recalcula si cambió el texto o el tamaño de pantalla */
  if(!force&&ta.value===growVal&&window.innerHeight===growH)return;
  growVal=ta.value;growH=window.innerHeight;
- ta.style.height='auto';ta.style.minHeight='0';
- const h=Math.max(ta.scrollHeight+2,mBase());
- ta.style.minHeight=h+'px';ta.style.height='';
+ const g=ghostEl();g.value=ta.value;
+ const need=Math.max(g.scrollHeight+2,mBase());
+ if(parseFloat(ta.style.minHeight)!==need)ta.style.minHeight=need+'px';
 }
 window.addEventListener('resize',()=>autoGrow(true));
+/* Mantiene el cursor a la vista: ni debajo del teclado ni detrás de la barra de botones */
+function ensureCaretVisible(useEnd){
+ const ta=$('motivos');
+ if($('editArea').classList.contains('hidden')||(!useEnd&&document.activeElement!==ta))return;
+ const vv=window.visualViewport,vTop=vv?vv.offsetTop:0,vBottom=vTop+(vv?vv.height:window.innerHeight);
+ const barBottom=document.querySelector('header.bar').getBoundingClientRect().bottom;
+ const btnTop=document.querySelector('.mainBtns').getBoundingClientRect().top;
+ const limitBottom=Math.min(vBottom,btnTop<vBottom?btnTop:vBottom)-12,limitTop=Math.max(vTop,barBottom)+12;
+ const cs=getComputedStyle(ta),lh=parseFloat(cs.lineHeight)||26,r=ta.getBoundingClientRect();
+ const g=ghostEl();g.value=ta.value.slice(0,useEnd?ta.value.length:ta.selectionEnd)+'\u200b';
+ const y=r.top+g.scrollHeight-(parseFloat(cs.paddingBottom)||0)-(parseFloat(cs.borderBottomWidth)||0)-ta.scrollTop;
+ if(y>limitBottom)window.scrollBy(0,Math.ceil(y-limitBottom));
+ else if(y-lh<limitTop)window.scrollBy(0,Math.floor(y-lh-limitTop));
+}
+function ensureSoon(){requestAnimationFrame(()=>ensureCaretVisible())}
 /* La primera vez que Guardás o Copiás un parte nuevo, la hora pasa a ser la de ese momento y queda fija (solo cambia si la editás a mano) */
 function autoHora(){
  if(mode!=='edit'||db[cur.id]||horaTouched||!hasContent(live()))return;
@@ -354,7 +377,10 @@ function openPart(id,h){
 function startEdit(){
  stopDictation();
  mode='edit';loadFields(fromSaved(db[cur.id]));horaTouched=true;savedSig=sig();setSaveStatus('');
- applyMode();$('lugar').focus();
+ applyMode();
+ /* Al editar, el cursor queda al final de MOTIVOS (para corregir o agregar texto) */
+ const ta=$('motivos');ta.focus();try{ta.setSelectionRange(ta.value.length,ta.value.length)}catch(e){}
+ setTimeout(ensureCaretVisible,60);
 }
 function cancelEdit(){stopDictation();delete drafts[cur.id];persistDrafts();openPart(cur.id);notify('Cambios descartados.')}
 function commit(){
@@ -368,7 +394,10 @@ function commit(){
  if(persist()){openPart(cur.id);notify('Parte guardado.')}
 }
 let saveTimer=null;
-['lugar','motivos'].forEach(id=>$(id).addEventListener('input',()=>{setSaveStatus('Escribiendo…');autoGrow();updatePreview();clearTimeout(saveTimer);saveTimer=setTimeout(saveDraft,500)}));
+['lugar','motivos'].forEach(id=>$(id).addEventListener('input',()=>{setSaveStatus('Escribiendo…');autoGrow();updatePreview();clearTimeout(saveTimer);saveTimer=setTimeout(saveDraft,500);if(id==='motivos')ensureSoon()}));
+['keyup','click','touchend'].forEach(ev=>$('motivos').addEventListener(ev,()=>setTimeout(ensureCaretVisible,30)));
+$('motivos').addEventListener('focus',()=>{setTimeout(ensureCaretVisible,120);setTimeout(ensureCaretVisible,420)});
+if(window.visualViewport)window.visualViewport.addEventListener('resize',()=>setTimeout(ensureCaretVisible,60));
 function fixHora(v){
  const d=String(v||'').replace(/\D/g,'').slice(0,4);
  if(!d)return '';
@@ -390,7 +419,7 @@ function fixHora(v){
  });
 });
 let tickSig='';
-setInterval(()=>{if(mode!=='edit')return;const g=sig();if(g!==tickSig){tickSig=g;saveDraft();autoGrow();updatePreview()}},1500);
+setInterval(()=>{if(mode!=='edit')return;const g=sig();if(g!==tickSig){tickSig=g;saveDraft();autoGrow();updatePreview();if(wantListening&&recBtn&&recBtn.dataset.target==='motivos')ensureCaretVisible(true)}},1500);
 window.addEventListener('pagehide',saveDraft);
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden){stopDictation();saveDraft();return}
