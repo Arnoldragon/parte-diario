@@ -626,7 +626,7 @@ $('installBtn').addEventListener('click',async()=>{if(!deferredInstall)return;co
 })();
 </script>
 <script>
-if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{})})}
+if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{});try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}})}
 </script>
 </body>
 </html>
