@@ -1,39 +1,17 @@
 {
-  "id": "./",
-  "name": "Parte diario",
-  "short_name": "Parte diario",
-  "description": "Registro diario de actividades, con dictado por voz y PDF. Funciona sin conexión.",
-  "lang": "es-AR",
-  "dir": "ltr",
+  "name": "Entrada-Salida",
+  "short_name": "Entrada-Salida",
+  "description": "Registro diario de entrada y salida.",
+  "lang": "es",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#40289C",
-  "theme_color": "#40289C",
-  "categories": [
-    "productivity",
-    "business"
-  ],
-  "prefer_related_applications": false,
+  "background_color": "#d3ddd5",
+  "theme_color": "#356854",
   "icons": [
-    {
-      "src": "icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
-    }
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
