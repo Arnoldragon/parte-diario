@@ -133,6 +133,17 @@ main{padding-top:14px}
 .dayHead{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:0 4px 6px;border-bottom:2px solid var(--primary)}
 .dayHead strong{font-size:1.02rem}
 .dayGroup .point{margin-top:8px}
+#expandBtn{width:46px;min-height:42px;padding:0;font-size:1.15rem}
+body.noScroll{overflow:hidden}
+#writer{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;background:var(--surface)}
+#writer.hidden{display:none!important}
+.wBar{display:flex;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid var(--border);background:var(--surface)}
+.wBar strong{font-size:1.02rem}.wBar .b{color:var(--primary)}
+.wBar #wStatus{margin-left:auto;margin-right:2px;font-size:.85rem}
+.wBar button{min-height:44px}.wBar #wDone{padding:10px 16px}
+.wBody{flex:1;min-height:0;display:flex;flex-direction:column}
+.wBody #motivos{flex:1 1 auto;height:100%;min-height:0!important;border:0;border-radius:0;background:transparent;padding:14px 16px 24px;font-size:1.1rem;line-height:1.6;overflow:auto;resize:none}
+.wBody #motivos:focus-visible{outline:none}
 </style>
 </head>
 <body>
@@ -152,7 +163,7 @@ main{padding-top:14px}
 <div class="fld"><label for="hora"><span class="b">●</span> Hora:</label><input type="text" id="hora" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="00:00" aria-label="Hora del hecho (formato 24 horas)"></div>
 <div class="fld"><label for="lugar"><span class="b">●</span> Lugar:</label><input type="text" id="lugar" autocomplete="off" spellcheck="true" autocapitalize="sentences" placeholder="¿Dónde ocurrió?"><button type="button" class="secondary mic icon" data-target="lugar" aria-pressed="false" aria-label="Dictar lugar" title="Dictar">🎤</button></div>
 <div class="muted dictate-status" id="status-lugar" aria-live="polite"></div>
-<div class="fieldGrow"><div class="fldHead"><label for="motivos"><span class="b">●</span> MOTIVOS:</label><span class="muted" id="saveStatus" aria-live="polite"></span><button type="button" class="secondary mic icon" data-target="motivos" aria-pressed="false" aria-label="Dictar motivos" title="Dictar">🎤</button></div>
+<div class="fieldGrow"><div class="fldHead"><label for="motivos"><span class="b">●</span> MOTIVOS:</label><span class="muted" id="saveStatus" aria-live="polite"></span><button type="button" class="secondary icon" id="expandBtn" aria-label="Escribir en pantalla completa" title="Pantalla completa">⤢</button><button type="button" class="secondary mic icon" data-target="motivos" aria-pressed="false" aria-label="Dictar motivos" title="Dictar">🎤</button></div>
 <textarea id="motivos" rows="3" placeholder="Describí el motivo o lo ocurrido..." spellcheck="true" autocapitalize="sentences"></textarea>
 <div class="muted dictate-status" id="status-motivos" aria-live="polite"></div></div>
 </div>
@@ -165,6 +176,10 @@ main{padding-top:14px}
 </section>
 <section class="card hidden" id="historyCard"><div class="row"><h2>Historial de partes</h2><button type="button" class="secondary" id="closeHistoryBtn" aria-label="Cerrar historial" title="Cerrar">✕</button></div><p class="muted" style="margin:10px 0 0">Tocá un parte para abrirlo.</p><div id="historyList"></div></section>
 </main>
+<div id="writer" class="hidden" role="dialog" aria-modal="true" aria-label="Escribir motivos en pantalla completa">
+<div class="wBar"><strong><span class="b">●</span> MOTIVOS</strong><span class="muted" id="wStatus" aria-live="polite"></span><button type="button" class="secondary mic icon" data-target="motivos" aria-pressed="false" aria-label="Dictar motivos" title="Dictar">🎤</button><button type="button" id="wDone">Listo ✓</button></div>
+<div class="wBody" id="writerBody"></div>
+</div>
 <dialog id="confirmDlg" aria-labelledby="cfTitle"><h2 id="cfTitle"></h2><p id="cfMsg"></p><div class="actions" style="justify-content:flex-end"><button class="secondary" id="cfCancel">Cancelar</button><button class="danger" id="cfOk">Eliminar</button></div></dialog>
 
 <script>
@@ -278,7 +293,7 @@ const current=()=>mode==='edit'?live():(db[cur.id]?fromSaved(db[cur.id]):live())
 function setSaveStatus(s){$('saveStatus').textContent=s}
 const sig=()=>[$('turnoDesde').value,$('turnoHasta').value,$('hora').value,$('lugar').value,$('motivos').value,horaTouched?1:0].join('|');
 const mBase=()=>Math.max(110,Math.min(190,Math.round(window.innerHeight*0.22)));
-let growVal=null,growH=0,ghost=null;
+let growVal=null,growH=0,ghost=null,writerOpen=false;
 /* Caja "fantasma" invisible: sirve para medir el texto sin tocar la caja real (así la pantalla no salta) */
 function ghostEl(){
  const ta=$('motivos'),cs=getComputedStyle(ta);
@@ -288,7 +303,7 @@ function ghostEl(){
  return ghost;
 }
 function autoGrow(force){
- const ta=$('motivos');if($('editArea').classList.contains('hidden'))return;
+ const ta=$('motivos');if(writerOpen||$('editArea').classList.contains('hidden'))return;
  /* Solo se recalcula si cambió el texto o el tamaño de pantalla */
  if(!force&&ta.value===growVal&&window.innerHeight===growH)return;
  growVal=ta.value;growH=window.innerHeight;
@@ -298,8 +313,13 @@ function autoGrow(force){
 }
 window.addEventListener('resize',()=>autoGrow(true));
 /* Mantiene el cursor a la vista: ni debajo del teclado ni detrás de la barra de botones */
+let userScrolled=false;
+/* Si estás deslizando la pantalla a mano, la app no la mueve sola; vuelve a acompañar al cursor cuando tocás o escribís */
+window.addEventListener('touchstart',()=>{userScrolled=false},{passive:true});
+['touchmove','wheel'].forEach(ev=>window.addEventListener(ev,()=>{userScrolled=true},{passive:true}));
 function ensureCaretVisible(useEnd){
  const ta=$('motivos');
+ if(userScrolled||writerOpen)return;
  if($('editArea').classList.contains('hidden')||(!useEnd&&document.activeElement!==ta))return;
  const vv=window.visualViewport,vTop=vv?vv.offsetTop:0,vBottom=vTop+(vv?vv.height:window.innerHeight);
  const barBottom=document.querySelector('header.bar').getBoundingClientRect().bottom;
@@ -375,7 +395,7 @@ function openPart(id,h){
  showMain(true);applyMode();
 }
 function startEdit(){
- stopDictation();
+ stopDictation();userScrolled=false;
  mode='edit';loadFields(fromSaved(db[cur.id]));horaTouched=true;savedSig=sig();setSaveStatus('');
  applyMode();
  /* Al editar, el cursor queda al final de MOTIVOS (para corregir o agregar texto) */
@@ -394,8 +414,8 @@ function commit(){
  if(persist()){openPart(cur.id);notify('Parte guardado.')}
 }
 let saveTimer=null;
-['lugar','motivos'].forEach(id=>$(id).addEventListener('input',()=>{setSaveStatus('Escribiendo…');autoGrow();updatePreview();clearTimeout(saveTimer);saveTimer=setTimeout(saveDraft,500);if(id==='motivos')ensureSoon()}));
-['keyup','click','touchend'].forEach(ev=>$('motivos').addEventListener(ev,()=>setTimeout(ensureCaretVisible,30)));
+['lugar','motivos'].forEach(id=>$(id).addEventListener('input',()=>{setSaveStatus('Escribiendo…');autoGrow();updatePreview();clearTimeout(saveTimer);saveTimer=setTimeout(saveDraft,500);if(id==='motivos'){userScrolled=false;ensureSoon()}}));
+$('motivos').addEventListener('keyup',e=>{if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End','Backspace','Delete','Enter'].includes(e.key)){userScrolled=false;setTimeout(ensureCaretVisible,30)}});
 $('motivos').addEventListener('focus',()=>{setTimeout(ensureCaretVisible,120);setTimeout(ensureCaretVisible,420)});
 if(window.visualViewport)window.visualViewport.addEventListener('resize',()=>setTimeout(ensureCaretVisible,60));
 function fixHora(v){
@@ -440,6 +460,33 @@ function applySpell(){
 }
 $('spellBtn').addEventListener('click',()=>{try{localStorage.setItem(SPELL_KEY,spellOn()?'0':'1')}catch(e){}applySpell();notify(spellOn()?'Corrector activado.':'Corrector desactivado.')});
 applySpell();
+/* ===== Pantalla completa para escribir ===== */
+const H=window.history; /* ojo: dentro de esta app "history" es el historial de partes */
+function openWriter(){
+ if(mode!=='edit'||writerOpen)return;
+ stopDictation();
+ const ta=$('motivos');
+ $('writerBody').appendChild(ta);ta.style.minHeight='';
+ $('writer').classList.remove('hidden');document.body.classList.add('noScroll');
+ writerOpen=true;
+ try{H.pushState({writer:1},'')}catch(e){}
+ ta.focus();try{ta.setSelectionRange(ta.value.length,ta.value.length)}catch(e){}
+ ta.scrollTop=ta.scrollHeight;
+}
+function doCloseWriter(){
+ if(!writerOpen)return;
+ stopDictation();
+ const ta=$('motivos'),slot=$('status-motivos');
+ slot.parentNode.insertBefore(ta,slot);
+ $('writer').classList.add('hidden');document.body.classList.remove('noScroll');
+ writerOpen=false;growVal=null;
+ autoGrow(true);updatePreview();saveDraft();
+}
+/* El botón "atrás" del celular también cierra la pantalla completa (en vez de salir de la app) */
+function closeWriter(){if(writerOpen&&H.state&&H.state.writer)H.back();else doCloseWriter()}
+window.addEventListener('popstate',()=>{if(writerOpen)doCloseWriter()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&writerOpen)closeWriter()});
+$('expandBtn').addEventListener('click',openWriter);$('wDone').addEventListener('click',closeWriter);
 function askConfirm(title,msg,okText){return new Promise(res=>{const d=$('confirmDlg');$('cfTitle').textContent=title;$('cfMsg').textContent=msg;$('cfOk').textContent=okText||'Eliminar';let done=false;const fin=v=>{if(done)return;done=true;if(d.close)d.close();else d.removeAttribute('open');$('cfOk').onclick=null;$('cfCancel').onclick=null;d.oncancel=null;res(v)};$('cfOk').onclick=()=>fin(true);$('cfCancel').onclick=()=>fin(false);d.oncancel=e=>{e.preventDefault();fin(false)};if(d.showModal){if(!d.open)d.showModal()}else d.setAttribute('open','');$('cfCancel').focus()})}
 async function removePart(id){
  const e=effective(id),when=e?`${fmtDate(e.date)}${TIME_RE.test(e.hora||'')?' · '+e.hora:''}`:'';
@@ -599,7 +646,7 @@ function toggleDictation(btn){
  const same=recBtn===btn&&wantListening;
  stopDictation();saveDraft();
  if(same)return;
- emptyRuns=0;wantListening=true;micLabel(btn,true);micStatus(btn.dataset.target,'Iniciando micrófono…');
+ emptyRuns=0;userScrolled=false;wantListening=true;micLabel(btn,true);micStatus(btn.dataset.target,'Iniciando micrófono…');
  try{beginSession(btn)}catch(err){notify('No se pudo iniciar el dictado.');stopDictation()}
 }
 document.querySelectorAll('button.mic').forEach(b=>b.addEventListener('click',()=>toggleDictation(b)));
