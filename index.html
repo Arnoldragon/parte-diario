@@ -147,6 +147,7 @@ body.noScroll{overflow:hidden}
 .wTools{display:flex;gap:8px;align-items:center;padding:8px 10px;border-top:1px solid var(--border);background:var(--surface)}
 .chips{flex:1;min-width:0;display:flex;gap:8px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:2px 0}
 .chip{flex:none;min-height:42px;padding:8px 14px;border-radius:999px;font-weight:600;font-size:.95rem;max-width:80vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#aiBtn{flex:none;min-height:42px;padding:0 12px;font-weight:700}
 #editPhrases{flex:none;width:46px;min-height:42px;padding:0;font-size:1.1rem}
 #phrasesDlg{max-height:88vh;overflow:auto}
 #phList .ph{display:flex;gap:8px;margin-top:8px}
@@ -187,7 +188,7 @@ body.noScroll{overflow:hidden}
 <div id="writer" class="hidden" role="dialog" aria-modal="true" aria-label="Escribir motivos en pantalla completa">
 <div class="wBar"><strong><span class="b">●</span> MOTIVOS</strong><span class="muted" id="wStatus" aria-live="polite"></span><button type="button" class="secondary mic icon" data-target="motivos" aria-pressed="false" aria-label="Dictar motivos" title="Dictar">🎤</button><button type="button" id="wDone">Guardar</button></div>
 <div class="wBody" id="writerBody"></div>
-<div class="wTools"><div class="chips" id="chips" aria-label="Frases rápidas"></div><button type="button" class="secondary" id="editPhrases" aria-label="Editar frases rápidas" title="Editar frases">✎</button></div>
+<div class="wTools"><div class="chips" id="chips" aria-label="Frases rápidas"></div><button type="button" class="secondary" id="aiBtn" aria-label="Mejorar el texto con ChatGPT" title="Mejorar con ChatGPT">✨ IA</button><button type="button" class="secondary" id="editPhrases" aria-label="Editar frases rápidas" title="Editar frases">✎</button></div>
 </div>
 <dialog id="phrasesDlg" aria-labelledby="phTitle"><h2 id="phTitle">Frases rápidas</h2><p class="muted" style="margin:0 0 6px">En la pantalla completa, tocá una frase para insertarla donde está el cursor. Acá podés cambiarlas, borrarlas o agregar nuevas.</p><div id="phList"></div><div class="actions" style="justify-content:space-between;margin-top:14px"><button type="button" class="secondary" id="phAdd">＋ Agregar frase</button><button type="button" id="phDone">Listo</button></div></dialog>
 <dialog id="confirmDlg" aria-labelledby="cfTitle"><h2 id="cfTitle"></h2><p id="cfMsg"></p><div class="actions" style="justify-content:flex-end"><button class="secondary" id="cfCancel">Cancelar</button><button class="danger" id="cfOk">Eliminar</button></div></dialog>
@@ -534,6 +535,22 @@ $('phAdd').addEventListener('click',()=>{phTmp.push('');renderPhList();const ins
 $('phDone').addEventListener('click',()=>{const d=$('phrasesDlg');if(d.close)d.close();else d.removeAttribute('open')});
 $('phrasesDlg').addEventListener('close',()=>{setPhrases(phTmp);renderChips()});
 renderChips();
+/* ===== Llevar el texto a ChatGPT (el texto llega escrito; solo hay que tocar Enviar) ===== */
+const AI_PROMPT='Mejorá la redacción del siguiente texto de un parte de incidencia. Usá español claro, formal y objetivo. Mantené exactamente los mismos hechos, horas, lugares y personas: no inventes ni agregues datos que no estén en el texto. Devolvé solo el texto mejorado, sin explicaciones.\n\nTexto:\n';
+async function sendToAI(){
+ const text=nt($('motivos').value);
+ if(!text){notify('Escribí el texto antes de mejorarlo.');$('motivos').focus();return}
+ if(navigator.onLine===false){notify('Sin conexión. Conectate a una red WiFi para usar la IA.');return}
+ const conn=navigator.connection;
+ if(conn&&conn.type==='cellular'&&!await askConfirm('Datos móviles','Estás usando datos móviles, no WiFi. ¿Querés abrir ChatGPT igual?','Abrir ChatGPT'))return;
+ const prompt=AI_PROMPT+text;
+ const copied=await copyText(prompt); /* respaldo: queda copiado por si ChatGPT no recibe el texto (por ejemplo si pide iniciar sesión) */
+ const url='https://chatgpt.com/?temporary-chat=true&q='+encodeURIComponent(prompt);
+ if(url.length>6000){window.open('https://chatgpt.com/?temporary-chat=true','_blank','noopener');notify(copied?'El texto es largo: ya está copiado. Pegalo en ChatGPT.':'El texto es largo: copialo a mano y pegalo en ChatGPT.');return}
+ window.open(url,'_blank','noopener');
+ notify(copied?'Se abrió ChatGPT con tu texto: tocá Enviar. (También quedó copiado.)':'Se abrió ChatGPT con tu texto: tocá Enviar.');
+}
+$('aiBtn').addEventListener('click',sendToAI);
 /* ===== Pantalla completa para escribir ===== */
 const H=window.history; /* ojo: dentro de esta app "history" es el historial de partes */
 function openWriter(){

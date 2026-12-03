@@ -1,8 +1,8 @@
 /* Parte diario - service worker (uso sin conexión)
-   Si actualizás index.html en GitHub, cambiá el número de versión de abajo (v29 -> v30)
+   Si actualizás index.html en GitHub, cambiá el número de versión de abajo (v30 -> v31)
    para que los celulares descarguen la versión nueva. */
 const PREFIX = 'parte-diario-';          // solo se toca lo que empieza con este nombre (no las cachés de otras apps del mismo sitio)
-const CACHE = PREFIX + 'v29';
+const CACHE = PREFIX + 'v30';
 const ARCHIVOS = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 /* Guarda en la caché los archivos que falten. Si una caché se borró, se rehace sola cuando hay Internet. */
