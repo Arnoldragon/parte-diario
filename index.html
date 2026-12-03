@@ -387,10 +387,12 @@ function applyMode(){
  const edit=mode==='edit',has=!!db[cur.id];
  $('editArea').classList.toggle('hidden',!edit);$('viewArea').classList.toggle('hidden',edit);
  $('saveBtn').classList.toggle('hidden',!edit);
- $('cancelBtn').classList.toggle('hidden',!(edit&&has));
+ /* Cancelar y Eliminar solo aparecen al editar un parte abierto desde el Historial; no en medio de crear o escribir uno nuevo */
+ $('cancelBtn').classList.toggle('hidden',!(edit&&has&&fromHist));
  $('editBtn').classList.toggle('hidden',edit);
- $('deletePartBtn').classList.toggle('hidden',!has);
- $('rowB').classList.toggle('hidden',!has);
+ const manage=has&&(!edit||fromHist);
+ $('deletePartBtn').classList.toggle('hidden',!manage);
+ $('rowB').classList.toggle('hidden',!manage);
  $('closeBtn').classList.toggle('hidden',!(has||fromHist));
  $('partTag').textContent=edit?(has?'Editando parte guardado':'Nuevo parte'):'Parte guardado';
  $('fechaTxt').textContent=fmtDate(cur.date);
