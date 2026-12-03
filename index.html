@@ -144,6 +144,14 @@ body.noScroll{overflow:hidden}
 .wBody{flex:1;min-height:0;display:flex;flex-direction:column}
 .wBody #motivos{flex:1 1 auto;height:100%;min-height:0!important;border:0;border-radius:0;background:transparent;padding:14px 16px 24px;font-size:1.1rem;line-height:1.6;overflow:auto;resize:none}
 .wBody #motivos:focus-visible{outline:none}
+.wTools{display:flex;gap:8px;align-items:center;padding:8px 10px;border-top:1px solid var(--border);background:var(--surface)}
+.chips{flex:1;min-width:0;display:flex;gap:8px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:2px 0}
+.chip{flex:none;min-height:42px;padding:8px 14px;border-radius:999px;font-weight:600;font-size:.95rem;max-width:80vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#editPhrases{flex:none;width:46px;min-height:42px;padding:0;font-size:1.1rem}
+#phrasesDlg{max-height:88vh;overflow:auto}
+#phList .ph{display:flex;gap:8px;margin-top:8px}
+#phList input{flex:1;min-width:0;font-size:1rem}
+#phList .ph button{flex:none;width:46px;min-height:44px;padding:0}
 </style>
 </head>
 <body>
@@ -177,9 +185,11 @@ body.noScroll{overflow:hidden}
 <section class="card hidden" id="historyCard"><div class="row"><h2>Historial de partes</h2><button type="button" class="secondary" id="closeHistoryBtn" aria-label="Cerrar historial" title="Cerrar">✕</button></div><p class="muted" style="margin:10px 0 0">Tocá un parte para abrirlo.</p><div id="historyList"></div></section>
 </main>
 <div id="writer" class="hidden" role="dialog" aria-modal="true" aria-label="Escribir motivos en pantalla completa">
-<div class="wBar"><strong><span class="b">●</span> MOTIVOS</strong><span class="muted" id="wStatus" aria-live="polite"></span><button type="button" class="secondary mic icon" data-target="motivos" aria-pressed="false" aria-label="Dictar motivos" title="Dictar">🎤</button><button type="button" id="wDone">Listo ✓</button></div>
+<div class="wBar"><strong><span class="b">●</span> MOTIVOS</strong><span class="muted" id="wStatus" aria-live="polite"></span><button type="button" class="secondary mic icon" data-target="motivos" aria-pressed="false" aria-label="Dictar motivos" title="Dictar">🎤</button><button type="button" id="wDone">Guardar</button></div>
 <div class="wBody" id="writerBody"></div>
+<div class="wTools"><div class="chips" id="chips" aria-label="Frases rápidas"></div><button type="button" class="secondary" id="editPhrases" aria-label="Editar frases rápidas" title="Editar frases">✎</button></div>
 </div>
+<dialog id="phrasesDlg" aria-labelledby="phTitle"><h2 id="phTitle">Frases rápidas</h2><p class="muted" style="margin:0 0 6px">En la pantalla completa, tocá una frase para insertarla donde está el cursor. Acá podés cambiarlas, borrarlas o agregar nuevas.</p><div id="phList"></div><div class="actions" style="justify-content:space-between;margin-top:14px"><button type="button" class="secondary" id="phAdd">＋ Agregar frase</button><button type="button" id="phDone">Listo</button></div></dialog>
 <dialog id="confirmDlg" aria-labelledby="cfTitle"><h2 id="cfTitle"></h2><p id="cfMsg"></p><div class="actions" style="justify-content:flex-end"><button class="secondary" id="cfCancel">Cancelar</button><button class="danger" id="cfOk">Eliminar</button></div></dialog>
 
 <script>
@@ -340,9 +350,23 @@ function autoHora(){
  horaTouched=true; /* queda fija: solo cambia si la editás vos a mano */
 }
 function updatePreview(){$('msgPreview').innerHTML=previewHTML(current())}
+const nt=x=>String(x||'').trim();
 function sameAsSaved(v){
  const p=db[cur.id];if(!p)return false;
- return v.hora===p.hora&&v.lugar===p.lugar&&v.motivos===p.motivos&&v.desde===(p.turno&&p.turno.desde)&&v.hasta===(p.turno&&p.turno.hasta);
+ return (v.hora||'')===(p.hora||'')&&nt(v.lugar)===nt(p.lugar)&&nt(v.motivos)===nt(p.motivos)&&v.desde===(p.turno&&p.turno.desde)&&v.hasta===(p.turno&&p.turno.hasta);
+}
+/* Limpia borradores sobrantes: los que repiten un parte ya guardado (mismo contenido) o están vacíos */
+function dedupeDrafts(){
+ let changed=false;
+ Object.keys(drafts).forEach(id=>{
+  const d=drafts[id],p=db[id];
+  if(!hasContent(d)){delete drafts[id];changed=true;return}
+  const same=q=>nt(d.lugar)===nt(q.lugar)&&nt(d.motivos)===nt(q.motivos)&&(d.hora||'')===(q.hora||'')&&(!q.turno||(d.desde===q.turno.desde&&d.hasta===q.turno.hasta));
+  const twin=p?same(p):Object.values(db).find(q=>q.date===d.date&&nt(q.lugar)===nt(d.lugar)&&nt(q.motivos)===nt(d.motivos)&&(d.hora||'')===(q.hora||''));
+  if(twin){delete drafts[id];changed=true}
+ });
+ if(changed)persistDrafts();
+ return changed;
 }
 /* El borrador se guarda solo mientras escribís, para no perder nada. "Guardar" lo confirma. */
 function saveDraft(){
@@ -385,8 +409,8 @@ function resetForm(){
  savedSig=sig();setSaveStatus('');
 }
 function newForm(focus){stopDictation();saveDraft();resetForm();showMain(true);applyMode();if(focus)$('lugar').focus()}
-function openPart(id,h){
- stopDictation();saveDraft();if(h!==undefined)fromHist=h;
+function openPart(id,h,skipSave){
+ stopDictation();if(!skipSave)saveDraft();if(h!==undefined)fromHist=h;
  const e=effective(id);if(!e)return;
  cur={id,date:e.date,created:e.created||Date.now()};
  mode=(drafts[id]||!db[id])?'edit':'view';
@@ -402,16 +426,18 @@ function startEdit(){
  const ta=$('motivos');ta.focus();try{ta.setSelectionRange(ta.value.length,ta.value.length)}catch(e){}
  setTimeout(ensureCaretVisible,60);
 }
-function cancelEdit(){stopDictation();delete drafts[cur.id];persistDrafts();openPart(cur.id);notify('Cambios descartados.')}
-function commit(){
+function cancelEdit(){stopDictation();delete drafts[cur.id];persistDrafts();openPart(cur.id,undefined,true);notify('Cambios descartados.')}
+function commit(stay){
  stopDictation();autoHora();
  const v=live(),t=validTurno({desde:v.desde,hasta:v.hasta});
- if(!hasContent(v)){notify('Completá el lugar y los motivos antes de guardar.');$('lugar').focus();return}
- if(!t){notify('Completá el turno: hora de inicio y de fin.');return}
+ if(!hasContent(v)){notify('Completá el lugar y los motivos antes de guardar.');(writerOpen?$('motivos'):$('lugar')).focus();return false}
+ if(!t){notify('Completá el turno: hora de inicio y de fin.');return false}
  db[cur.id]={id:cur.id,date:cur.date,created:cur.created,turno:t,hora:TIME_RE.test(v.hora)?v.hora:'',lugar:v.lugar.trim(),motivos:v.motivos.trim()};
  lastTurno=t;saveLastTurno();
  delete drafts[cur.id];persistDrafts();
- if(persist()){openPart(cur.id);notify('Parte guardado.')}
+ if(!persist())return false;
+ if(stay){savedSig=sig();setSaveStatus('Guardado ✓');applyMode();notify('Parte guardado.');return true}
+ openPart(cur.id,undefined,true);notify('Parte guardado.');return true;
 }
 let saveTimer=null;
 ['lugar','motivos'].forEach(id=>$(id).addEventListener('input',()=>{setSaveStatus('Escribiendo…');autoGrow();updatePreview();clearTimeout(saveTimer);saveTimer=setTimeout(saveDraft,500);if(id==='motivos'){userScrolled=false;ensureSoon()}}));
@@ -460,6 +486,52 @@ function applySpell(){
 }
 $('spellBtn').addEventListener('click',()=>{try{localStorage.setItem(SPELL_KEY,spellOn()?'0':'1')}catch(e){}applySpell();notify(spellOn()?'Corrector activado.':'Corrector desactivado.')});
 applySpell();
+/* ===== Frases rápidas ===== */
+const PH_KEY='parteDiario_frases';
+const PH_BASE=['Sin novedades.','Se dio aviso a la policía.','Se labró el acta correspondiente.','Se dio aviso al personal a cargo.'];
+function getPhrases(){try{const a=JSON.parse(localStorage.getItem(PH_KEY));if(Array.isArray(a))return a.filter(x=>typeof x==='string'&&x.trim()).map(x=>x.trim())}catch(e){}return PH_BASE.slice()}
+function setPhrases(a){const seen=new Set(),out=[];a.forEach(x=>{x=String(x||'').trim();if(x&&!seen.has(x)){seen.add(x);out.push(x)}});try{localStorage.setItem(PH_KEY,JSON.stringify(out))}catch(e){}return out}
+/* Inserta la frase donde está el cursor, con el espacio y la mayúscula que correspondan */
+function insertPhrase(t){
+ const ta=$('motivos');let s=ta.selectionStart,e=ta.selectionEnd;
+ if(typeof s!=='number'){s=e=ta.value.length}
+ const before=ta.value.slice(0,s),after=ta.value.slice(e);let ins=t;
+ if(!before.trim()||/[.!?]\s*$/.test(before)||/\n\s*$/.test(before))ins=ins.charAt(0).toUpperCase()+ins.slice(1);
+ if(before&&!/\s$/.test(before))ins=' '+ins;
+ if(after&&!/^[\s.,;:!?]/.test(after))ins+=' ';
+ ta.focus({preventScroll:true});
+ ta.setRangeText(ins,s,e,'end');
+ ta.dispatchEvent(new Event('input',{bubbles:true}));
+}
+function renderChips(){
+ const box=$('chips'),list=getPhrases();box.innerHTML='';
+ if(!list.length){const b=document.createElement('button');b.type='button';b.className='secondary chip';b.textContent='＋ Agregar frases';b.addEventListener('click',openPhrases);box.appendChild(b);return}
+ list.forEach(t=>{
+  const b=document.createElement('button');b.type='button';b.className='secondary chip';b.textContent=t;b.title=t;
+  b.addEventListener('mousedown',ev=>ev.preventDefault()); /* no le saca el teclado a la caja de texto */
+  b.addEventListener('click',()=>insertPhrase(t));
+  box.appendChild(b);
+ });
+}
+let phTmp=[];
+function renderPhList(){
+ const box=$('phList');box.innerHTML='';
+ if(!phTmp.length){box.innerHTML='<p class="muted">No hay frases. Tocá "＋ Agregar frase".</p>';return}
+ phTmp.forEach((t,i)=>{
+  const row=document.createElement('div');row.className='ph';
+  const inp=document.createElement('input');inp.type='text';inp.value=t;inp.setAttribute('aria-label','Frase '+(i+1));inp.setAttribute('autocapitalize','sentences');
+  inp.addEventListener('input',()=>{phTmp[i]=inp.value});
+  const del=document.createElement('button');del.type='button';del.className='secondary';del.textContent='🗑';del.setAttribute('aria-label','Borrar frase '+(i+1));
+  del.addEventListener('click',()=>{phTmp.splice(i,1);renderPhList()});
+  row.appendChild(inp);row.appendChild(del);box.appendChild(row);
+ });
+}
+function openPhrases(){phTmp=getPhrases();renderPhList();const d=$('phrasesDlg');if(d.showModal){if(!d.open)d.showModal()}else d.setAttribute('open','')}
+$('editPhrases').addEventListener('click',openPhrases);
+$('phAdd').addEventListener('click',()=>{phTmp.push('');renderPhList();const ins=$('phList').querySelectorAll('input');if(ins.length)ins[ins.length-1].focus()});
+$('phDone').addEventListener('click',()=>{const d=$('phrasesDlg');if(d.close)d.close();else d.removeAttribute('open')});
+$('phrasesDlg').addEventListener('close',()=>{setPhrases(phTmp);renderChips()});
+renderChips();
 /* ===== Pantalla completa para escribir ===== */
 const H=window.history; /* ojo: dentro de esta app "history" es el historial de partes */
 function openWriter(){
@@ -486,7 +558,19 @@ function doCloseWriter(){
 function closeWriter(){if(writerOpen&&H.state&&H.state.writer)H.back();else doCloseWriter()}
 window.addEventListener('popstate',()=>{if(writerOpen)doCloseWriter()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&writerOpen)closeWriter()});
-$('expandBtn').addEventListener('click',openWriter);$('wDone').addEventListener('click',closeWriter);
+$('expandBtn').addEventListener('click',openWriter);
+/* Guardar: guarda el parte y vuelve a la pantalla con la caja reducida, para seguir completando Lugar, etc. */
+$('wDone').addEventListener('click',()=>{if(commit(true))closeWriter()});
+/* Si la app está abierta en dos lugares a la vez (app instalada + navegador), se leen los cambios del otro lado en vez de pisarlos */
+function syncFromStorage(){
+ const dirty=(mode==='edit'&&sig()!==savedSig)?live():null;
+ db=loadDB();drafts=loadDrafts();
+ if(dirty&&hasContent(dirty))drafts[cur.id]={date:cur.date,created:cur.created,desde:dirty.desde,hasta:dirty.hasta,hora:dirty.hora,lugar:dirty.lugar,motivos:dirty.motivos,ht:horaTouched};
+ dedupeDrafts();
+ if(!$('historyCard').classList.contains('hidden'))renderHistoryList();else if(mode==='view'&&!db[cur.id]){resetForm();applyMode()}
+}
+window.addEventListener('storage',e=>{if(e.key===KEY||e.key===DKEY)syncFromStorage()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncFromStorage()});
 function askConfirm(title,msg,okText){return new Promise(res=>{const d=$('confirmDlg');$('cfTitle').textContent=title;$('cfMsg').textContent=msg;$('cfOk').textContent=okText||'Eliminar';let done=false;const fin=v=>{if(done)return;done=true;if(d.close)d.close();else d.removeAttribute('open');$('cfOk').onclick=null;$('cfCancel').onclick=null;d.oncancel=null;res(v)};$('cfOk').onclick=()=>fin(true);$('cfCancel').onclick=()=>fin(false);d.oncancel=e=>{e.preventDefault();fin(false)};if(d.showModal){if(!d.open)d.showModal()}else d.setAttribute('open','');$('cfCancel').focus()})}
 async function removePart(id){
  const e=effective(id),when=e?`${fmtDate(e.date)}${TIME_RE.test(e.hora||'')?' · '+e.hora:''}`:'';
@@ -510,7 +594,7 @@ async function copyCurrent(){
  if(await copyText(buildMessage(v)))notify('Texto copiado. Pegalo en WhatsApp.');else notify('No se pudo copiar. Abrí "Ver cómo queda para WhatsApp" y copialo a mano.');
 }
 function download(name,content,type){const blob=new Blob([content],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-function exportDB(){saveDraft();download('respaldo-partes-'+today()+'.json',JSON.stringify({format:'parte-diario',version:3,exportedAt:new Date().toISOString(),parts:db},null,2),'application/json');notify('Respaldo exportado. Guardalo en un lugar seguro.')}
+function exportDB(){saveDraft();download('respaldo-partes-'+today()+'.json',JSON.stringify({format:'parte-diario',version:3,exportedAt:new Date().toISOString(),parts:db,phrases:getPhrases()},null,2),'application/json');notify('Respaldo exportado. Guardalo en un lugar seguro.')}
 function importDB(file){
  const r=new FileReader();
  r.onload=async()=>{
@@ -521,6 +605,7 @@ function importDB(file){
    stopDictation();saveDraft();
    let n=0;
    Object.keys(incoming).forEach(k=>{const p=normalizePart(incoming[k],k);if(p){db[k]=p;delete drafts[k];n++}});
+   if(Array.isArray(parsed.phrases)&&parsed.phrases.length){setPhrases(getPhrases().concat(parsed.phrases));renderChips()}
    persist();persistDrafts();
    if(db[cur.id]||drafts[cur.id])openPart(cur.id);else applyMode();
    notify(`Respaldo importado (${n} ${n===1?'parte':'partes'}).`);
@@ -568,11 +653,11 @@ function renderHistoryList(){
   if(await removePart(id)){if(id===cur.id){resetForm();applyMode()}renderHistoryList();notify('Parte eliminado.')}
  });
 }
-function history(keep){stopDictation();saveDraft();renderHistoryList();showMain(false);if(keep)window.scrollTo(0,histY)}
+function history(keep){stopDictation();saveDraft();dedupeDrafts();renderHistoryList();showMain(false);if(keep)window.scrollTo(0,histY)}
 /* Cerrar: vuelve al historial si la incidencia se abrió desde ahí; si no, deja un formulario nuevo */
 function closePart(){stopDictation();saveDraft();const back=fromHist;resetForm();if(back)history(true);else applyMode()}
 $('newPartBtn').onclick=()=>newForm(true);$('closeBtn').onclick=closePart;
-$('saveBtn').onclick=commit;$('editBtn').onclick=startEdit;$('cancelBtn').onclick=cancelEdit;$('deletePartBtn').onclick=deleteCurrent;$('copyBtn').onclick=copyCurrent;
+$('saveBtn').onclick=()=>commit(false);$('editBtn').onclick=startEdit;$('cancelBtn').onclick=cancelEdit;$('deletePartBtn').onclick=deleteCurrent;$('copyBtn').onclick=copyCurrent;
 $('exportBtn').onclick=exportDB;$('importBtn').onclick=()=>$('importFile').click();$('importFile').onchange=e=>{if(e.target.files[0])importDB(e.target.files[0]);e.target.value=''};
 $('historyBtn').onclick=history;$('closeHistoryBtn').onclick=()=>newForm(false);
 
@@ -666,6 +751,7 @@ $('installBtn').addEventListener('click',async()=>{if(!deferredInstall)return;co
 
 /* Inicio: si había un borrador sin guardar, se retoma; si no, un formulario nuevo */
 (function init(){
+ dedupeDrafts();
  const ids=Object.keys(drafts).filter(id=>hasContent(drafts[id])).sort((a,b)=>(drafts[b].created||0)-(drafts[a].created||0));
  if(ids.length)openPart(ids[0]);
  else{resetForm();applyMode()}
