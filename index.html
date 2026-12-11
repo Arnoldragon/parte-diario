@@ -345,10 +345,19 @@ function ensureCaretVisible(useEnd){
 function ensureSoon(){requestAnimationFrame(()=>ensureCaretVisible())}
 /* La primera vez que Guardás o Copiás un parte nuevo, la hora pasa a ser la de ese momento y queda fija (solo cambia si la editás a mano) */
 function autoHora(){
- if(mode!=='edit'||db[cur.id]||horaTouched||!hasContent(live()))return;
+ if(mode!=='edit')return;
+ const vacia=!$('hora').value.trim();
+ /* hora vacía: toma la del momento. Hora automática (la que puso la app al abrir): se actualiza en un parte nuevo.
+    Hora escrita a mano: nunca se toca. */
+ if(!vacia&&(horaTouched||db[cur.id]||!hasContent(live())))return;
  const h=nowHM();
  if($('hora').value!==h){$('hora').value=h;$('hora').dataset.ok=h;updatePreview()}
  horaTouched=true; /* queda fija: solo cambia si la editás vos a mano */
+}
+/* Al archivar un borrador (salir del formulario o pasar la app a segundo plano) sin hora, queda la hora de ese momento */
+function archiveDraft(){
+ if(mode==='edit'&&!db[cur.id]&&hasContent(live())&&!$('hora').value.trim()){const h=nowHM();$('hora').value=h;$('hora').dataset.ok=h;horaTouched=true}
+ saveDraft();
 }
 function updatePreview(){$('msgPreview').innerHTML=previewHTML(current())}
 const nt=x=>String(x||'').trim();
@@ -374,7 +383,8 @@ function saveDraft(){
  if(mode!=='edit'||sig()===savedSig)return true;
  const v=live();
  if(sameAsSaved(v)||!hasContent(v)){delete drafts[cur.id];setSaveStatus('')}
- else{drafts[cur.id]={date:cur.date,created:cur.created,desde:v.desde,hasta:v.hasta,hora:v.hora,lugar:v.lugar,motivos:v.motivos,ht:horaTouched};setSaveStatus('Borrador ✓')}
+ else{let hr=v.hora,ht=horaTouched;if(!String(hr||'').trim()){hr=(drafts[cur.id]&&drafts[cur.id].hora)||nowHM();ht=true}
+  drafts[cur.id]={date:cur.date,created:cur.created,desde:v.desde,hasta:v.hasta,hora:hr,lugar:v.lugar,motivos:v.motivos,ht};setSaveStatus('Borrador ✓')}
  persistDrafts();savedSig=sig();return true;
 }
 function loadFields(v){
@@ -411,9 +421,9 @@ function resetForm(){
  loadFields({hora:nowHM()});horaTouched=false;mode='edit';
  savedSig=sig();setSaveStatus('');
 }
-function newForm(focus){stopDictation();saveDraft();resetForm();showMain(true);applyMode();if(focus)$('lugar').focus()}
+function newForm(focus){stopDictation();archiveDraft();resetForm();showMain(true);applyMode();if(focus)$('lugar').focus()}
 function openPart(id,h,skipSave){
- stopDictation();if(!skipSave)saveDraft();if(h!==undefined)fromHist=h;
+ stopDictation();if(!skipSave)archiveDraft();if(h!==undefined)fromHist=h;
  const e=effective(id);if(!e)return;
  cur={id,date:e.date,created:e.created||Date.now()};
  mode=(drafts[id]||!db[id])?'edit':'view';
@@ -457,21 +467,21 @@ function fixHora(v){
 }
 ['turnoDesde','turnoHasta','hora'].forEach(id=>{
  const el=$(id);
- el.addEventListener('input',()=>{const d=el.value.replace(/\D/g,'').slice(0,4);el.value=d.length>2?d.slice(0,2)+':'+d.slice(2):d;updatePreview()});
+ el.addEventListener('input',()=>{const d=el.value.replace(/\D/g,'').slice(0,4);el.value=d.length>2?d.slice(0,2)+':'+d.slice(2):d;if(id==='hora')horaTouched=el.value.trim()!=='';updatePreview()});
  el.addEventListener('focus',()=>{try{el.select()}catch(e){}});
  el.addEventListener('change',()=>{
   const f=fixHora(el.value);
   if(f===null){el.value=el.dataset.ok||'';notify('Hora no válida. Usá formato de 24 horas, por ejemplo 18:00.')}
   else{el.value=f;el.dataset.ok=f}
-  if(id==='hora')horaTouched=true;
+  if(id==='hora')horaTouched=el.value.trim()!=='';
   updatePreview();saveDraft();
  });
 });
 let tickSig='';
 setInterval(()=>{if(mode!=='edit')return;const g=sig();if(g!==tickSig){tickSig=g;saveDraft();autoGrow();updatePreview();if(wantListening&&recBtn&&recBtn.dataset.target==='motivos')ensureCaretVisible(true)}},1500);
-window.addEventListener('pagehide',saveDraft);
+window.addEventListener('pagehide',archiveDraft);
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden){stopDictation();saveDraft();return}
+ if(document.hidden){stopDictation();archiveDraft();return}
  /* Si el formulario nuevo sigue vacío, se actualiza a la fecha y hora de este momento */
  if(mode==='edit'&&!db[cur.id]&&!hasContent(live())){
   cur.date=today();if(!horaTouched){$('hora').value=nowHM();$('hora').dataset.ok=$('hora').value}
@@ -672,9 +682,9 @@ function renderHistoryList(){
   if(await removePart(id)){if(id===cur.id){resetForm();applyMode()}renderHistoryList();notify('Parte eliminado.')}
  });
 }
-function history(keep){stopDictation();saveDraft();dedupeDrafts();renderHistoryList();showMain(false);if(keep)window.scrollTo(0,histY)}
+function history(keep){stopDictation();archiveDraft();dedupeDrafts();renderHistoryList();showMain(false);if(keep)window.scrollTo(0,histY)}
 /* Cerrar: vuelve al historial si la incidencia se abrió desde ahí; si no, deja un formulario nuevo */
-function closePart(){stopDictation();saveDraft();const back=fromHist;resetForm();if(back)history(true);else applyMode()}
+function closePart(){stopDictation();archiveDraft();const back=fromHist;resetForm();if(back)history(true);else applyMode()}
 $('newPartBtn').onclick=()=>newForm(true);$('closeBtn').onclick=closePart;
 $('saveBtn').onclick=()=>commit(false);$('editBtn').onclick=startEdit;$('cancelBtn').onclick=cancelEdit;$('deletePartBtn').onclick=deleteCurrent;$('copyBtn').onclick=copyCurrent;
 $('exportBtn').onclick=exportDB;$('importBtn').onclick=()=>$('importFile').click();$('importFile').onchange=e=>{if(e.target.files[0])importDB(e.target.files[0]);e.target.value=''};
